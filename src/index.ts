@@ -1,4 +1,6 @@
+#!/usr/bin/env node
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { Octokit } from "@octokit/rest";
 import chalk from "chalk";
@@ -192,43 +194,53 @@ server.registerTool(
 );
 
 // ============================================================================
-// Express App Setup
+// Transport Selection
 // ============================================================================
 
-const app = express();
-app.use(express.json());
+const transportType = process.env.MCP_TRANSPORT || "stdio";
 
-// Health check endpoint (required for Cloud Run)
-app.get("/health", (_req: Request, res: Response) => {
-    res.status(200).json({ status: "healthy" });
-});
-
-// MCP endpoint with dev logging
-app.post("/mcp", async (req: Request, res: Response) => {
-    const transport = new StreamableHTTPServerTransport({
-        sessionIdGenerator: undefined,
-        enableJsonResponse: true,
-    });
-
-    res.on("close", () => {
-        transport.close();
-    });
-
+if (transportType === "stdio") {
+    // Use stdio transport
+    const transport = new StdioServerTransport();
     await server.connect(transport);
-    await transport.handleRequest(req, res, req.body);
-});
+    console.error("MCP Server running on stdio");
+} else {
+    // Use HTTP transport
+    const app = express();
+    app.use(express.json());
 
-// ============================================================================
-// Start Server
-// ============================================================================
+    // Health check endpoint (required for Cloud Run)
+    app.get("/health", (_req: Request, res: Response) => {
+        res.status(200).json({ status: "healthy" });
+    });
 
-const port = parseInt(process.env.PORT || "8080");
-app.listen(port, () => {
-    console.log();
-    console.log(
-        chalk.bold("MCP Server running on"),
-        chalk.cyan(`http://localhost:${port}`),
-    );
-    console.log(`  ${chalk.gray("Health:")} http://localhost:${port}/health`);
-    console.log(`  ${chalk.gray("MCP:")}    http://localhost:${port}/mcp`);
-});
+    // MCP endpoint with dev logging
+    app.post("/mcp", async (req: Request, res: Response) => {
+        const transport = new StreamableHTTPServerTransport({
+            sessionIdGenerator: undefined,
+            enableJsonResponse: true,
+        });
+
+        res.on("close", () => {
+            transport.close();
+        });
+
+        await server.connect(transport);
+        await transport.handleRequest(req, res, req.body);
+    });
+
+    // ============================================================================
+    // Start Server
+    // ============================================================================
+
+    const port = parseInt(process.env.PORT || "8080");
+    app.listen(port, () => {
+        console.log();
+        console.log(
+            chalk.bold("MCP Server running on"),
+            chalk.cyan(`http://localhost:${port}`),
+        );
+        console.log(`  ${chalk.gray("Health:")} http://localhost:${port}/health`);
+        console.log(`  ${chalk.gray("MCP:")}    http://localhost:${port}/mcp`);
+    });
+}
